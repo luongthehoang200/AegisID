@@ -1,5 +1,7 @@
 # AegisID
 
+[![ci](https://github.com/luongthehoang200/AegisID/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/luongthehoang200/AegisID/actions/workflows/ci.yml)
+
 A hardened identity and access management (IAM) API in Python: JWT authentication, object-level
 authorization, strict input validation, distributed rate limiting, a security-gated CI/CD pipeline,
 and Prometheus/Grafana monitoring.
@@ -140,3 +142,7 @@ tokens or passwords.
 - No MFA, email verification or account lockout yet. Rate limiting is the only brute-force control.
 - Service-to-service mTLS and a policy engine (OPA/Cedar) would be the next steps toward Zero Trust.
 - Pin GitHub Actions to commit SHAs and sign images (cosign) before using this in production.
+
+## Security
+
+Found a vulnerability? Please report it privately. See [SECURITY.md](SECURITY.md).
