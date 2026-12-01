@@ -1,7 +1,10 @@
-target/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
 .env
 keys/*.pem
+*.db
 .idea/
-*.iml
 .vscode/
 .DS_Store
