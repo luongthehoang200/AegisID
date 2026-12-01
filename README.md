@@ -1,5 +1,7 @@
 # AegisID
 
+[![ci](https://github.com/luongthehoang200/AegisID/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/luongthehoang200/AegisID/actions/workflows/ci.yml)
+
 A hardened identity and access management (IAM) API: JWT authentication, object-level authorization,
 input validation, distributed rate limiting, a security-gated CI/CD pipeline, and Prometheus/Grafana monitoring.
 
@@ -131,3 +133,7 @@ Custom Semgrep rules catch the mistakes this service cares about most: a path-id
 - No MFA, email verification or account lockout yet. Rate limiting is the only brute-force control.
 - Service-to-service mTLS and a policy engine (OPA/Cedar) would be the next steps toward Zero Trust.
 - Pin GitHub Actions to commit SHAs and sign images (cosign) before using this in production.
+
+## Security
+
+Found a vulnerability? Please report it privately. See [SECURITY.md](SECURITY.md).
