@@ -1,0 +1,80 @@
+spring:
+  application:
+    name: aegisid
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/aegisid}
+    username: ${DB_USERNAME:aegisid}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none          # Flyway owns the schema
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 500ms
+  jackson:
+    deserialization:
+      # Unknown JSON fields (e.g. "role" on register) are rejected with 400: blocks mass assignment.
+      fail-on-unknown-properties: true
+
+server:
+  port: 8080
+  # Only trust X-Forwarded-For when the app is reachable from the load balancer alone
+  # (set FORWARD_HEADERS=native on AWS behind an ALB whose Security Group is the only ingress).
+  forward-headers-strategy: ${FORWARD_HEADERS:none}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+
+management:
+  server:
+    port: 8081              # metrics/health on a separate port that is never published publicly
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+    tags:
+      application: aegisid
+
+aegis:
+  jwt:
+    issuer: ${JWT_ISSUER:https://aegisid.local}
+    audience: ${JWT_AUDIENCE:aegisid-api}
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
+    # PKCS#8 / X.509 PEM files, e.g. file:/run/secrets/jwt/private.pem.
+    # Empty = generate an ephemeral key at startup (dev only).
+    private-key-location: ${JWT_PRIVATE_KEY_LOCATION:}
+    public-key-location: ${JWT_PUBLIC_KEY_LOCATION:}
+  rate-limit:
+    ip:                     # every request, keyed by client IP, before authentication
+      capacity: 100
+      refill-per-second: 20
+    auth:                   # /api/auth/** (login, register, refresh), keyed by IP; fails closed
+      capacity: 10
+      refill-per-second: 0.1667   # ~10 per minute
+    user:                   # authenticated requests, keyed by token subject
+      capacity: 60
+      refill-per-second: 10
+  bootstrap-admin:
+    email: ${AEGIS_ADMIN_EMAIL:}
+    password: ${AEGIS_ADMIN_PASSWORD:}
+
+logging:
+  level:
+    AUDIT: INFO

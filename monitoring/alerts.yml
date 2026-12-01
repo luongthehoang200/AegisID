@@ -1,0 +1,48 @@
+# Symptom-based alerts with "for:" windows, so short spikes do not page anyone.
+groups:
+  - name: aegisid-slo
+    rules:
+      - alert: AegisHighErrorRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="aegisid",status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{application="aegisid"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "More than 5% of AegisID requests are failing with 5xx"
+
+      - alert: AegisSlowP99
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le) (rate(http_server_requests_seconds_bucket{application="aegisid"}[5m]))) > 0.5
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "AegisID p99 latency above 500 ms"
+
+  - name: aegisid-security
+    rules:
+      - alert: AegisLoginFailureSpike
+        expr: sum(rate(aegis_security_events_total{event="login",outcome="failure"}[5m])) * 60 > 30
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "More than 30 failed logins per minute: possible credential stuffing"
+
+      - alert: AegisRefreshTokenReuse
+        expr: increase(aegis_security_events_total{event="refresh_token_reuse"}[5m]) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "A refresh token was replayed: likely token theft, family revoked"
+
+      - alert: AegisDenylistUnavailable
+        expr: increase(aegis_denylist_errors_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Token denylist (Redis) unreachable: revoked tokens are being accepted"

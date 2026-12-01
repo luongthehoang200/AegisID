@@ -1,0 +1,12 @@
+# On AWS: copy into provisioning/datasources/ to show EC2/ELB/RDS metrics from CloudWatch
+# next to the app metrics. Uses the instance's IAM role (no access keys in files).
+# The role needs only read access: cloudwatch:GetMetricData, cloudwatch:ListMetrics,
+# ec2:DescribeInstances, ec2:DescribeRegions, tag:GetResources.
+apiVersion: 1
+datasources:
+  - name: CloudWatch
+    uid: cloudwatch
+    type: cloudwatch
+    jsonData:
+      authType: default
+      defaultRegion: ap-southeast-1

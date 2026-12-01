@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: aegisid
+    folder: AegisID
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards
