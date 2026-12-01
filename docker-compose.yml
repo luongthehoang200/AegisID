@@ -1,6 +1,6 @@
 # Full local stack: API + Postgres + Redis + Prometheus + Grafana.
 # Copy .env.example to .env and set the passwords first.
-# Published ports bind to 127.0.0.1 only. The metrics port (8081) is never published.
+# Published ports bind to 127.0.0.1 only. The metrics port (9100) is never published.
 services:
   app:
     build: .
@@ -11,15 +11,12 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/aegisid
-      DB_USERNAME: aegisid
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      REDIS_HOST: redis
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
-      JWT_PRIVATE_KEY_LOCATION: ${JWT_PRIVATE_KEY_LOCATION:-}
-      JWT_PUBLIC_KEY_LOCATION: ${JWT_PUBLIC_KEY_LOCATION:-}
-      AEGIS_ADMIN_EMAIL: ${AEGIS_ADMIN_EMAIL:-}
-      AEGIS_ADMIN_PASSWORD: ${AEGIS_ADMIN_PASSWORD:-}
+      # Use URL-safe passwords (letters, digits, - and _): they are embedded in these URLs.
+      DATABASE_URL: postgresql+psycopg://aegisid:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/aegisid
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/0
+      JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
     volumes:
       - ./keys:/run/secrets/jwt:ro
     ports:

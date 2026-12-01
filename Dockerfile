@@ -1,16 +1,21 @@
-# --- build stage ---
-FROM maven:3.9-eclipse-temurin-17 AS build
-WORKDIR /src
-COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
-COPY src ./src
-RUN mvn -B -q package -DskipTests
+# --- build stage: install dependencies into an isolated prefix ---
+FROM python:3.12-slim AS build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /build
+COPY requirements.txt .
+RUN pip install --prefix=/install -r requirements.txt
 
-# --- runtime stage: JRE only, non-root ---
-FROM eclipse-temurin:17-jre
+# --- runtime stage: no build tools, non-root ---
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN groupadd --system aegis && useradd --system --gid aegis --no-create-home --shell /usr/sbin/nologin aegis
+COPY --from=build /install /usr/local
 WORKDIR /app
-COPY --from=build /src/target/aegisid.jar /app/app.jar
+COPY alembic.ini .
+COPY alembic ./alembic
+COPY app ./app
 USER aegis
-EXPOSE 8080 8081
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]
+EXPOSE 8080 9100
+# Migrate, then serve. --no-proxy-headers: X-Forwarded-For is NOT trusted unless you deliberately
+# enable it behind a load balancer that is the only way in (see README).
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8080 --no-proxy-headers --no-server-header"]
