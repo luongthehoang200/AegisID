@@ -15,6 +15,7 @@ concurrency:
 
 # NOTE: for production, pin every third-party action to a full commit SHA instead of a tag
 # (tags can be moved by whoever controls the action's repo: supply-chain risk).
+# Workflow values reach shell steps through env:, never ${{ }} inside run: (script-injection safe).
 
 jobs:
   semgrep:
@@ -26,7 +27,7 @@ jobs:
       # Blocking gate: any ERROR-severity finding fails the build. Lower severities are reported only.
       - run: >
           semgrep scan
-          --config p/java
+          --config p/python
           --config p/owasp-top-ten
           --config p/secrets
           --config .semgrep/
@@ -45,46 +46,57 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   test:
-    name: Build and test
+    name: Tests and dependency audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-python@v5
         with:
-          distribution: temurin
-          java-version: "17"
-          cache: maven
-      # Unit + integration tests; Testcontainers starts real Postgres and Redis on the runner's Docker.
-      - run: mvn -B verify
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt pip-audit
+      - name: Unit + integration tests (SQLite + fakeredis, no Docker needed)
+        run: pytest -q
+      - name: Known-vulnerable dependency check (SCA)
+        run: pip-audit -r requirements.txt
 
   image:
     name: Image scan and compose smoke test
     needs: [semgrep, secrets, test]
     runs-on: ubuntu-latest
+    env:
+      IMAGE: aegisid:${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - name: Build image (tagged with commit SHA, immutable)
-        run: docker build -t aegisid:${{ github.sha }} .
+        run: docker build -t "$IMAGE" .
       - name: Scan image for known CVEs
         uses: aquasecurity/trivy-action@0.28.0
         with:
-          image-ref: aegisid:${{ github.sha }}
+          image-ref: ${{ env.IMAGE }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
-      - name: Start the stack with Docker Compose
+      - name: Start the stack with Docker Compose (Postgres + Redis + migrations + API)
         run: |
           cp .env.example .env
           docker compose up -d --build app
       - name: Smoke test
         run: |
           for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8080/.well-known/jwks.json > /dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:8080/health > /dev/null; then break; fi
             sleep 2
           done
           curl -fsS http://127.0.0.1:8080/.well-known/jwks.json
-          # Protected endpoint must refuse an anonymous call
+          # Anonymous call to a protected endpoint must be refused
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/users/me)" = "401"
+          # Full login flow against real Postgres + Redis
+          curl -fsS -X POST http://127.0.0.1:8080/api/auth/register -H 'Content-Type: application/json' \
+            -d '{"email":"smoke@example.com","password":"smoke-test-password","display_name":"Smoke"}'
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8080/api/auth/login -H 'Content-Type: application/json' \
+            -d '{"email":"smoke@example.com","password":"smoke-test-password"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+          curl -fsS http://127.0.0.1:8080/api/users/me -H "Authorization: Bearer $TOKEN"
       - name: Logs on failure
         if: failure()
         run: docker compose logs app
@@ -108,7 +120,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # Rollback = redeploy the previous SHA tag; images are never overwritten.
-      - run: |
-          IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.sha }}
+      - name: Build and push
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${SHA}"
           docker build -t "$IMAGE" .
           docker push "$IMAGE"

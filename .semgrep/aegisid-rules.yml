@@ -1,50 +1,55 @@
 # Project-specific rules: the mistakes this codebase cares about most.
 rules:
-  - id: aegisid-id-endpoint-without-preauthorize
-    languages: [java]
+  - id: aegisid-id-route-without-authz
+    languages: [python]
     severity: ERROR
     message: >-
-      Endpoint takes a resource id in the path but has no @PreAuthorize check on the method.
-      This is how IDOR/BOLA bugs happen: add an ownership or role check.
+      Route takes a resource id in the path but has no authorize_self_or_admin / require_admin
+      dependency. This is how IDOR/BOLA bugs happen: add an ownership or role check.
     patterns:
-      - pattern-either:
-          - pattern: |
-              @$MAPPING(...)
-              $RET $METHOD(..., @PathVariable $T $ID, ...) { ... }
-          - pattern: |
-              @$MAPPING(...)
-              $RET $METHOD(..., @PathVariable(...) $T $ID, ...) { ... }
+      - pattern: |
+          @$ROUTER.$METHOD($PATH, ...)
+          def $FUNC(...):
+              ...
       - metavariable-regex:
-          metavariable: $MAPPING
-          regex: ^(GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping)$
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete)$
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: .*\{[a-z_]*id\}.*
       - pattern-not: |
-          @PreAuthorize(...)
-          $RET $METHOD(...) { ... }
+          @$ROUTER.$METHOD($PATH, ...)
+          def $FUNC(..., $ARG: $T = Depends(authorize_self_or_admin), ...):
+              ...
+      - pattern-not: |
+          @$ROUTER.$METHOD($PATH, ...)
+          def $FUNC(..., $ARG: $T = Depends(require_admin), ...):
+              ...
 
-  - id: aegisid-permitall-on-admin
-    languages: [java]
+  - id: aegisid-jwt-decode-without-verification
+    languages: [python]
     severity: ERROR
-    message: Admin routes must never be permitAll().
-    pattern: $X.requestMatchers(..., "=~/^\/api\/admin.*/", ...).permitAll()
+    message: JWT decoded without signature verification or with a weak/none algorithm.
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: 'jwt.decode(..., algorithms=[..., "none", ...], ...)'
+      - pattern: 'jwt.decode(..., algorithms=[..., "HS256", ...], ...)'
+      - pattern: 'jwt.encode(..., algorithm="HS256", ...)'
+    paths:
+      exclude:
+        - tests/
 
   - id: aegisid-sensitive-value-logged
-    languages: [java]
+    languages: [python]
     severity: ERROR
     message: Do not log tokens, passwords or secrets.
     patterns:
-      - pattern: $LOG.$LEVEL(..., $VALUE, ...)
+      - pattern-either:
+          - pattern: $LOG.$LEVEL(..., $VALUE, ...)
+          - pattern: $LOG.$LEVEL(..., f"...{$VALUE}...", ...)
       - metavariable-regex:
           metavariable: $LEVEL
-          regex: ^(trace|debug|info|warn|error)$
+          regex: ^(debug|info|warning|error|exception|critical)$
       - metavariable-regex:
           metavariable: $VALUE
-          regex: (?i)^[a-z_]*(password|token|secret|credential)[a-z_]*$
-
-  - id: aegisid-weak-jwt-algorithm
-    languages: [java]
-    severity: ERROR
-    message: Tokens must be RS256-signed. HS256 shares the signing secret with every verifier; none is unsigned.
-    pattern-either:
-      - pattern: JWSAlgorithm.HS256
-      - pattern: SignatureAlgorithm.NONE
-      - pattern: MacAlgorithm.HS256
+          regex: (?i)^[a-z_.]*(password|token|secret|credential)[a-z_]*$
