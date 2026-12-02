@@ -14,6 +14,7 @@ from app.models import RefreshToken, Role, User, as_utc
 from app.schemas import LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest, TokenResponse
 from app.security.denylist import revoke
 from app.security.deps import Principal, get_current_principal
+from app.security.pii import email_context, normalize_email
 from app.security.passwords import burn_verify_time, hash_password, verify_password
 from app.security.tokens import hash_token, issue_access_token, new_refresh_token
 
@@ -51,11 +52,20 @@ def _issue_tokens(db: Session, request: Request, user: User, family_id: uuid.UUI
 def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     """Always answers 202, so this endpoint cannot be used to discover which emails have accounts.
     (A real system would send a verification email either way.)"""
-    email = body.email.lower()
-    if db.scalar(select(User.id).where(User.email == email)) is not None:
+    vault = request.app.state.pii
+    email_index = vault.blind_index(body.email)
+    if db.scalar(select(User.id).where(User.email_index == email_index)) is not None:
         audit.record("register", "failure", reason="email_exists", request=request)
         return _REGISTERED
-    user = User(email=email, display_name=body.display_name, password_hash=hash_password(body.password), role=Role.USER.value)
+    user_id = uuid.uuid4()  # chosen up front: the email ciphertext is bound to it
+    user = User(
+        id=user_id,
+        email_ciphertext=vault.encrypt(normalize_email(body.email), email_context(user_id)),
+        email_index=email_index,
+        display_name=body.display_name,
+        password_hash=hash_password(body.password),
+        role=Role.USER.value,
+    )
     db.add(user)
     try:
         db.commit()
@@ -69,7 +79,8 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenResponse:
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    email_index = request.app.state.pii.blind_index(body.email)
+    user = db.scalar(select(User).where(User.email_index == email_index))
     if user is None:
         burn_verify_time(body.password)  # same timing as a wrong password
         audit.record("login", "failure", reason="bad_credentials", request=request)

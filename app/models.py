@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -26,8 +26,10 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    # Stored lower-cased, so the unique constraint is effectively case-insensitive.
-    email: Mapped[str] = mapped_column(String(254), unique=True)
+    # Email is never stored in plaintext (app/security/pii.py): an envelope-encrypted ciphertext for
+    # reading it back, and a keyed blind index (HMAC of the lower-cased email) for lookups and uniqueness.
+    email_ciphertext: Mapped[str] = mapped_column(Text)
+    email_index: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(64))
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(32), default=Role.USER.value)

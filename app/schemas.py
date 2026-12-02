@@ -9,6 +9,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models import Role
+from app.security.pii import email_context
 
 _NAME_EXTRA_CHARS = frozenset(" .'-")
 
@@ -73,9 +74,17 @@ class TokenResponse(BaseModel):
 
 
 class UserView(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: uuid.UUID
     email: str
     display_name: str
     role: str
+
+    @classmethod
+    def of(cls, user, vault) -> "UserView":
+        """The only place an email is decrypted for a response."""
+        return cls(
+            id=user.id,
+            email=vault.decrypt(user.email_ciphertext, email_context(user.id)),
+            display_name=user.display_name,
+            role=user.role,
+        )

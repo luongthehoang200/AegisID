@@ -16,6 +16,7 @@ from app.middleware import MetricsMiddleware, SecurityHeadersMiddleware
 from app.ratelimit import PreAuthRateLimitMiddleware, RateLimiter
 from app.routers import admin, auth, users
 from app.security.keys import load_signing_key
+from app.security.pii import PiiVault
 
 
 def create_app(settings: Settings | None = None, redis_client: Redis | None = None) -> FastAPI:
@@ -32,7 +33,7 @@ def create_app(settings: Settings | None = None, redis_client: Redis | None = No
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.auto_create_schema:
             Base.metadata.create_all(engine)
-        ensure_bootstrap_admin(sessions, settings)
+        ensure_bootstrap_admin(sessions, settings, app.state.pii)
         if settings.metrics_port:
             start_http_server(settings.metrics_port)  # separate, unpublished port
         yield
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None, redis_client: Redis | None = No
     app.state.redis = redis_client
     app.state.limiter = RateLimiter(redis_client)
     app.state.signing_key = load_signing_key(settings)
+    app.state.pii = PiiVault.from_settings(settings)
 
     register_error_handlers(app)
     app.include_router(auth.router)
