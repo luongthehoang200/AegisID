@@ -125,6 +125,36 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  loadtest:
+    name: Load test (k6)
+    needs: [image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          docker compose up -d --build app
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health > /dev/null; then break; fi
+            sleep 2
+          done
+      - name: Run k6 (thresholds fail the job; results go to the job summary and annotations)
+        run: |
+          set -o pipefail  # a failed threshold must fail the step even though output goes through tee
+          docker run --rm --network host -v "$PWD/loadtest:/scripts:ro" \
+            -e BASE_URL=http://127.0.0.1:8080 \
+            grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 \
+            run --quiet /scripts/auth.js | tee summary.md
+      - name: Publish results to the job summary
+        if: always()
+        run: grep -v '^::' summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
   publish:
     name: Publish, sign and attest image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
