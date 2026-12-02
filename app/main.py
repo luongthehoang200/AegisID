@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from prometheus_client import start_http_server
 from redis import Redis
 
+from app import audit
 from app.bootstrap import ensure_bootstrap_admin
 from app.config import Settings
 from app.db import Base, make_sessionmaker
@@ -16,13 +17,14 @@ from app.middleware import MetricsMiddleware, SecurityHeadersMiddleware
 from app.ratelimit import PreAuthRateLimitMiddleware, RateLimiter
 from app.routers import admin, auth, users
 from app.security.keys import load_signing_key
-from app.security.pii import PiiVault
+from app.security.pii import PiiVault, parse_key
 
 
 def create_app(settings: Settings | None = None, redis_client: Redis | None = None) -> FastAPI:
     settings = settings or Settings()
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    audit.configure(parse_key(settings.audit_chain_key, "AUDIT_CHAIN_KEY") if settings.audit_chain_key else None)
 
     engine, sessions = make_sessionmaker(settings.database_url)
     redis_client = redis_client or Redis.from_url(
