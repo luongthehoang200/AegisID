@@ -13,17 +13,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# NOTE: for production, pin every third-party action to a full commit SHA instead of a tag
-# (tags can be moved by whoever controls the action's repo: supply-chain risk).
-# Workflow values reach shell steps through env:, never ${{ }} inside run: (script-injection safe).
+# Supply-chain rules for this file:
+# * Every third-party action and container is pinned to a full commit SHA / image digest. Tags can be
+#   moved or deleted by whoever controls the upstream repo; a SHA cannot. Dependabot bumps the pins.
+# * Checkouts do not keep the token in .git/config (persist-credentials: false).
+# * Workflow values reach shell steps through env:, never ${{ }} inside run: (script injection).
 
 jobs:
   semgrep:
     name: SAST (Semgrep)
     runs-on: ubuntu-latest
-    container: semgrep/semgrep
+    container: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Blocking gate: any ERROR-severity finding fails the build. Lower severities are reported only.
       - run: >
           semgrep scan
@@ -33,15 +37,17 @@ jobs:
           --config .semgrep/
           --severity ERROR
           --error
+          --metrics=off
 
   secrets:
     name: Secret scan (Gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -49,8 +55,10 @@ jobs:
     name: Tests and dependency audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -62,22 +70,30 @@ jobs:
         run: pip-audit -r requirements.txt
 
   image:
-    name: Image scan and compose smoke test
+    name: Image scan, SBOM and compose smoke test
     needs: [semgrep, secrets, test]
     runs-on: ubuntu-latest
     env:
       IMAGE: aegisid:${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build image (tagged with commit SHA, immutable)
         run: docker build -t "$IMAGE" .
       - name: Scan image for known CVEs
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+      - name: Software bill of materials (SPDX), kept as a build artifact
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}
+          format: spdx-json
+          artifact-name: aegisid-sbom.spdx.json
       - name: Start the stack with Docker Compose (Postgres + Redis + migrations + API)
         run: |
           cp .env.example .env
@@ -106,25 +122,47 @@ jobs:
         run: docker compose down -v
 
   publish:
-    name: Publish image
+    name: Publish, sign and attest image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      id-token: write # keyless cosign signing: a short-lived certificate tied to this workflow run
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # Rollback = redeploy the previous SHA tag; images are never overwritten.
       - name: Build and push
+        id: push
         env:
           SHA: ${{ github.sha }}
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${SHA}"
           docker build -t "$IMAGE" .
           docker push "$IMAGE"
+          echo "ref=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
+      - name: SBOM for the published image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.push.outputs.ref }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+      # Sign by digest, not tag. Verify with:
+      #   cosign verify <ref> --certificate-identity-regexp 'github.com/<owner>/AegisID/' \
+      #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Sign the image and attach the SBOM as a signed attestation
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          cosign sign --yes "$REF"
+          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$REF"
