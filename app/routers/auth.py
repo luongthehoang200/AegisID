@@ -14,6 +14,8 @@ from app.models import RefreshToken, Role, User, as_utc
 from app.schemas import LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest, TokenResponse
 from app.security.denylist import revoke
 from app.security.deps import Principal, get_current_principal
+from app.security import lockout
+from app.security.mfa import verify_second_factor
 from app.security.pii import email_context, normalize_email
 from app.security.passwords import burn_verify_time, hash_password, verify_password
 from app.security.tokens import hash_token, issue_access_token, new_refresh_token
@@ -79,15 +81,37 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenResponse:
-    email_index = request.app.state.pii.blind_index(body.email)
+    state = request.app.state
+    email_index = state.pii.blind_index(body.email)
+    lockout.enforce(request, email_index)  # per-account back-off; unknown emails are throttled too
+
     user = db.scalar(select(User).where(User.email_index == email_index))
     if user is None:
         burn_verify_time(body.password)  # same timing as a wrong password
+        lockout.register_failure(state.redis, email_index, state.settings)
         audit.record("login", "failure", reason="bad_credentials", request=request)
         raise _invalid_credentials()
     if not verify_password(user.password_hash, body.password):
+        lockout.register_failure(state.redis, email_index, state.settings)
         audit.record("login", "failure", principal=str(user.id), reason="bad_credentials", request=request)
         raise _invalid_credentials()
+
+    if user.mfa_enabled:
+        if not body.otp:
+            # Tells the client to ask for a code. Like most providers this confirms the password was
+            # right; the second factor (and the back-off on wrong codes) is what protects the account.
+            audit.record("login", "failure", principal=str(user.id), reason="mfa_required", request=request)
+            raise HTTPException(status_code=401, detail="mfa_required")
+        factor = verify_second_factor(db, user, state.pii, body.otp)
+        if factor is None:
+            db.rollback()
+            lockout.register_failure(state.redis, email_index, state.settings)
+            audit.record("login", "failure", principal=str(user.id), reason="bad_second_factor", request=request)
+            raise _invalid_credentials()
+        if factor == "recovery":
+            audit.record("mfa_recovery_code_used", "success", principal=str(user.id), request=request)
+
+    lockout.reset(state.redis, email_index)
     audit.record("login", "success", principal=str(user.id), request=request)
     response.headers["Cache-Control"] = "no-store"
     return _issue_tokens(db, request, user, family_id=uuid.uuid4())

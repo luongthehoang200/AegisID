@@ -15,7 +15,7 @@ from app.db import Base, make_sessionmaker
 from app.errors import register_error_handlers
 from app.middleware import MetricsMiddleware, SecurityHeadersMiddleware
 from app.ratelimit import PreAuthRateLimitMiddleware, RateLimiter
-from app.routers import admin, auth, users
+from app.routers import admin, auth, mfa, users
 from app.security.keys import load_signing_key
 from app.security.pii import PiiVault, parse_key
 
@@ -58,6 +58,7 @@ def create_app(settings: Settings | None = None, redis_client: Redis | None = No
     register_error_handlers(app)
     app.include_router(auth.router)
     app.include_router(users.router)
+    app.include_router(mfa.router)
     app.include_router(admin.router)
 
     @app.get("/.well-known/jwks.json", tags=["auth"])
