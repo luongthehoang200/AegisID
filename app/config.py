@@ -38,5 +38,9 @@ class Settings(BaseSettings):
     pii_retired_master_keys: str = ""  # comma-separated, decrypt-only, kept during key rotation
     blind_index_key: str = ""
 
+    # HMAC key for the tamper-evident audit chain (base64, 32 bytes). Keep it outside the log
+    # pipeline: whoever holds it can rewrite history undetected. Empty = ephemeral (dev only).
+    audit_chain_key: str = ""
+
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
