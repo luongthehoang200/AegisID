@@ -183,6 +183,12 @@ catches new CVEs in versions that were clean when they were pinned.
      Postgres and Redis.
 5. **Load test (k6)**: latency of authenticated reads and the share of a credential-stuffing flood
    that gets blocked. Thresholds fail the job, and the results appear in the run summary.
+   First run (single instance, GitHub-hosted runner, 2026-12-01):
+
+   | Scenario | Result |
+   | --- | --- |
+   | `GET /api/users/me`, 8 req/s, 30 s | p50 4.9 ms, p95 5.4 ms, p99 6.5 ms, 0% errors |
+   | Wrong-password flood, 30 req/s from one IP, 10 s | 96.7% blocked with 429 |
 6. **Publish** (main only): push the immutable SHA-tagged image to GHCR, sign it with **keyless
    cosign**, and attach the SBOM as a signed attestation. Rollback = redeploy the previous SHA.
 
