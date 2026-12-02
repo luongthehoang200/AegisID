@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly re-scan: new CVEs get published against versions that were clean when pinned.
+  schedule:
+    - cron: "0 6 * * 1"
 
 # Least privilege for GITHUB_TOKEN; jobs that need more ask for it.
 permissions:
@@ -15,7 +18,8 @@ concurrency:
 
 # Supply-chain rules for this file:
 # * Every third-party action and container is pinned to a full commit SHA / image digest. Tags can be
-#   moved or deleted by whoever controls the upstream repo; a SHA cannot. Dependabot bumps the pins.
+#   moved or deleted by whoever controls the upstream repo; a SHA cannot. Pins are bumped by hand,
+#   reviewed like code; the weekly scheduled run (pip-audit + Trivy) flags pins that went stale.
 # * Checkouts do not keep the token in .git/config (persist-credentials: false).
 # * Workflow values reach shell steps through env:, never ${{ }} inside run: (script injection).
 
@@ -79,6 +83,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Compose env for CI (example values, throwaway stack)
+        run: cp .env.example .env
       - name: Build image (tagged with commit SHA, immutable)
         run: docker build -t "$IMAGE" .
       - name: Scan image for known CVEs
@@ -95,9 +101,7 @@ jobs:
           format: spdx-json
           artifact-name: aegisid-sbom.spdx.json
       - name: Start the stack with Docker Compose (Postgres + Redis + migrations + API)
-        run: |
-          cp .env.example .env
-          docker compose up -d --build app
+        run: docker compose up -d --build app
       - name: Smoke test
         run: |
           for i in $(seq 1 60); do
