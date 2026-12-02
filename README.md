@@ -143,6 +143,8 @@ tokens or passwords.
 - Service-to-service mTLS and a policy engine (OPA/Cedar) would be the next steps toward Zero Trust.
 - Pin GitHub Actions to commit SHAs and sign images (cosign) before using this in production.
 
+The full plan is in [ROADMAP.md](ROADMAP.md).
+
 ## Security
 
 Found a vulnerability? Please report it privately. See [SECURITY.md](SECURITY.md).
