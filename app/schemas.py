@@ -62,6 +62,12 @@ class UpdateProfileRequest(StrictModel):
         return _validate_display_name(v)
 
 
+class ReauthRequest(StrictModel):
+    """Sensitive actions ask for the password again: a stolen access token alone is not enough."""
+
+    password: str = Field(min_length=1, max_length=128)
+
+
 class RoleChangeRequest(StrictModel):
     role: Role
 
