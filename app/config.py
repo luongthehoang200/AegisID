@@ -31,5 +31,12 @@ class Settings(BaseSettings):
     # Interactive API docs are off by default: no free map of the attack surface in production.
     enable_docs: bool = False
 
+    # PII encryption at rest (see app/security/pii.py). Base64, 32 bytes each; generate with
+    # python -c "from app.security.pii import generate_key; print(generate_key())"
+    # Empty = ephemeral dev keys (stored emails become unreadable after a restart).
+    pii_master_key: str = ""
+    pii_retired_master_keys: str = ""  # comma-separated, decrypt-only, kept during key rotation
+    blind_index_key: str = ""
+
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""

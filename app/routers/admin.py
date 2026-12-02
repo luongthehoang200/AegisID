@@ -18,12 +18,14 @@ router = APIRouter(prefix="/api/admin/users", tags=["admin"], dependencies=[Depe
 
 @router.get("", response_model=list[UserView])
 def list_users(
+    request: Request,
     page: int = Query(0, ge=0),
     size: int = Query(20, ge=1, le=100),
     _: Principal = Depends(require_admin),
     db: Session = Depends(get_db),
-) -> list[User]:
-    return list(db.scalars(select(User).order_by(User.created_at).offset(page * size).limit(size)))
+) -> list[UserView]:
+    users = db.scalars(select(User).order_by(User.created_at).offset(page * size).limit(size))
+    return [UserView.of(u, request.app.state.pii) for u in users]
 
 
 @router.patch("/{user_id}/role", response_model=UserView)
@@ -33,7 +35,7 @@ def change_role(
     request: Request,
     admin: Principal = Depends(require_admin),
     db: Session = Depends(get_db),
-) -> User:
+) -> UserView:
     if admin.user_id == user_id:
         # Stops an admin from locking the last admin out by accident.
         raise HTTPException(status_code=409, detail="cannot_change_own_role")
@@ -50,4 +52,4 @@ def change_role(
         reason=f"target={user_id} from={previous} to={body.role.value}",
         request=request,
     )
-    return user
+    return UserView.of(user, request.app.state.pii)
