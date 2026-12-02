@@ -5,6 +5,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger(__name__)
@@ -23,6 +24,13 @@ def register_error_handlers(app: FastAPI) -> None:
         # Also covers unknown fields (mass-assignment attempts), bad UUIDs and malformed JSON.
         fields = sorted({str(err["loc"][-1]) for err in exc.errors() if err.get("loc")})
         return JSONResponse({"error": "validation_failed", "fields": fields}, status_code=400)
+
+    @app.exception_handler(RedisError)
+    async def redis_down(request: Request, exc: RedisError) -> JSONResponse:
+        # Safety net: code that should fail open catches RedisError itself. Anything that reaches
+        # here (login back-off, MFA, revocation) fails closed.
+        log.error("Redis unavailable on %s %s", request.method, request.url.path)
+        return JSONResponse({"error": "temporarily_unavailable"}, status_code=503)
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception) -> JSONResponse:

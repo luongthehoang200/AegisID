@@ -41,6 +41,8 @@ class RegisterRequest(StrictModel):
 class LoginRequest(StrictModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=128)
+    # Required once MFA is on: a 6-digit TOTP code or a one-time recovery code.
+    otp: str | None = Field(default=None, min_length=6, max_length=32)
 
 
 class RefreshRequest(StrictModel):
@@ -66,6 +68,15 @@ class ReauthRequest(StrictModel):
     """Sensitive actions ask for the password again: a stolen access token alone is not enough."""
 
     password: str = Field(min_length=1, max_length=128)
+
+
+class MfaCodeRequest(StrictModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+class MfaDisableRequest(StrictModel):
+    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=6, max_length=32)
 
 
 class RoleChangeRequest(StrictModel):

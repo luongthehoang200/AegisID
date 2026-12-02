@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     rl_user_capacity: int = 60           # authenticated requests, per token subject
     rl_user_refill_per_second: float = 10
 
+    # Per-account back-off on failed passwords (app/security/lockout.py).
+    lockout_free_attempts: int = 5
+    lockout_window_seconds: int = 15 * 60
+    lockout_max_delay_seconds: int = 15 * 60
+
     # Prometheus metrics on a separate port that is never published publicly. 0 = disabled.
     metrics_port: int = 9100
     # Create tables on startup (tests/dev). Production uses `alembic upgrade head`.
