@@ -58,12 +58,12 @@ def get_current_principal(
         claims = decode_access_token(credentials.credentials, state.signing_key, state.settings)
     except jwt.PyJWTError as exc:
         _unauthorized(request, type(exc).__name__)
-    if is_revoked(state.redis, claims["jti"]):
-        _unauthorized(request, "revoked")
     try:
         user_id = uuid.UUID(claims["sub"])
     except (ValueError, TypeError):
         _unauthorized(request, "bad_subject")
+    if is_revoked(state.redis, claims["jti"], str(user_id), float(claims["iat"])):
+        _unauthorized(request, "revoked")
 
     roles = claims.get("roles")
     roles = tuple(r for r in roles if isinstance(r, str)) if isinstance(roles, list) else ()

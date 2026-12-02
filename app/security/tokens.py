@@ -20,13 +20,16 @@ REQUIRED_CLAIMS = ["exp", "iat", "nbf", "iss", "aud", "sub", "jti"]
 
 
 def issue_access_token(user: User, key: SigningKey, settings: Settings) -> tuple[str, int]:
-    now = int(time.time())
+    issued_at = time.time()
+    now = int(issued_at)
     expires_at = now + settings.access_token_ttl_seconds
     claims = {
         "iss": settings.jwt_issuer,
         "aud": settings.jwt_audience,
         "sub": str(user.id),
-        "iat": now,
+        # Millisecond precision (RFC 7519 allows non-integer NumericDate), so a per-user revocation
+        # cutoff does not also kill a token issued later in the same second.
+        "iat": round(issued_at, 3),
         "nbf": now,
         "exp": expires_at,
         "jti": str(uuid.uuid4()),
