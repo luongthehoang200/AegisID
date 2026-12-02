@@ -1,47 +1,27 @@
 # Roadmap
 
-Planned improvements, in priority order. Each item lands as its own pull request.
+## Done
 
-## 1. Green CI end to end
+- [x] **Green CI end to end.** Fixed a Semgrep false positive, a deleted upstream action tag and a
+      base-image CVE; the full pipeline (including the Docker build and the Compose smoke test) passes.
+- [x] **Encrypt PII at rest.** AES-256-GCM envelope encryption with row binding, an HMAC blind
+      index for lookups, master-key rotation, and a migration for existing data.
+- [x] **Data export and deletion.** `GET /api/users/me/export`, `DELETE /api/users/me` (password
+      re-check, immediate revocation of every token), `DELETE /api/users/me/sessions`.
+- [x] **Tamper-evident audit log.** HMAC chain plus `python -m app.audit_verify`.
+- [x] **Supply-chain hardening.** Actions and images pinned to SHA/digest, SPDX SBOM, keyless cosign
+      signature and SBOM attestation, weekly re-scan. Dependabot was tried and removed: it opened
+      major-version PRs at once, and bot PRs would add a bot to the contributor list.
+- [x] **Threat model.** [THREAT_MODEL.md](THREAT_MODEL.md) (STRIDE, mapped to tests).
+- [x] **MFA.** TOTP with replay protection and one-time recovery codes.
+- [x] **Per-account back-off.** Progressive delay after failed passwords, enumeration-safe.
+- [x] **Load testing.** k6 in CI: latency of authenticated reads and credential-stuffing throttling.
 
-The Docker image build and the Compose smoke test have only run in CI, never locally. Confirm the
-`image` job passes on `main` and fix anything it surfaces, so the README badge stays green.
+## Next
 
-## 2. Privacy controls
-
-- [ ] **Encrypt PII at rest.** Envelope encryption for `email` (a data key per record, wrapped by a
-      master key: AWS KMS in production, a local key in tests). Login looks users up through an HMAC
-      blind index of the email, so the database never holds the plaintext.
-- [ ] **Data export and deletion.** `GET /api/users/me/export` returns everything stored about the
-      caller. `DELETE /api/users/me` removes the account, revokes every token family and writes a
-      tombstone to the audit log (GDPR / CCPA style).
-- [ ] **Tamper-evident audit log.** Each entry carries the hash of the previous one, so editing or
-      deleting a past entry breaks the chain. Add a verification command.
-
-## 3. Supply-chain hardening
-
-- [ ] Pin every GitHub Action to a full commit SHA.
-- [ ] Generate an SBOM for the image (syft) and attach it to each build.
-- [ ] Sign published images with cosign (keyless, GitHub OIDC).
-- [ ] Enable Dependabot for pip, Docker and GitHub Actions.
-
-## 4. Threat model
-
-Add `THREAT_MODEL.md` using STRIDE: trust boundaries, each threat, its mitigation, and the test
-that proves the mitigation works.
-
-## 5. Account security
-
-- [ ] TOTP multi-factor authentication with one-time recovery codes.
-- [ ] Per-account progressive delay after repeated failed logins, on top of the per-IP limit
-      (without allowing an attacker to lock real users out).
-
-## 6. Load testing
-
-k6 scripts for login and the rate limiter. Publish p50 / p99 latency and the share of requests the
-limiter rejects under load.
-
-## Later
-
+- Let a valid TOTP code bypass the password back-off, so an attacker can't slow down a user who
+  has MFA.
+- Email verification for new accounts.
+- Store the master key in AWS KMS (a `KmsKeyProvider` behind the same wrap/unwrap interface).
 - Fuzz the API from its OpenAPI schema with Schemathesis.
 - Service-to-service mTLS and a policy engine (OPA or Cedar) toward Zero Trust.
